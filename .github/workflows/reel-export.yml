@@ -1,0 +1,105 @@
+name: Reel Maker automation
+run-name: Reel export (${{ github.event_name }})
+on:
+  workflow_dispatch:
+    inputs:
+      video_url:
+        description: Public X post URL containing video
+        required: true
+        type: string
+      caption:
+        description: Caption text (blank uses the original post)
+        required: false
+        type: string
+      template:
+        description: Exact name of a template committed in templates/
+        required: true
+        type: string
+      cover_time:
+        description: Optional cover timestamp in seconds; blank picks automatically
+        required: false
+        type: string
+      cover_x:
+        description: Optional horizontal cover position (0 to 1)
+        required: false
+        type: string
+  issues:
+    types: [opened]
+permissions:
+  contents: read
+jobs:
+  render:
+    if: github.event_name == 'workflow_dispatch' || (github.event.issue.user.login == github.repository_owner && github.event.issue.title == 'Reel Maker export request')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      QT_QPA_PLATFORM: offscreen
+      QT_MEDIA_BACKEND: ffmpeg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install runtime
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libpulse0 libdbus-1-3 libglib2.0-0t64 libfontconfig1
+          python -m pip install -r requirements.txt
+      - name: Render using the existing engine
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, re, subprocess, sys, math
+          from urllib.parse import urlsplit
+          event = json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+          if os.environ["GITHUB_EVENT_NAME"] == "issues":
+              data = json.loads(event["issue"]["body"])
+          else:
+              data = event["inputs"]
+          if not isinstance(data, dict):
+              raise SystemExit("Expected a JSON object")
+          url = data.get("video_url", "")
+          caption = data.get("caption", "")
+          template = data.get("template", "")
+          if not all(isinstance(v, str) for v in (url, caption, template)):
+              raise SystemExit("Expected text inputs")
+          p = urlsplit(url)
+          if p.scheme != "https" or p.netloc.lower() not in ("x.com", "www.x.com", "twitter.com", "www.twitter.com") or not re.fullmatch(r"/(?:[A-Za-z0-9_]+|i/web)/status/[0-9]+/?", p.path):
+              raise SystemExit("Use a public X or Twitter status URL")
+          if len(caption) > 3000 or len(template) > 150 or not template.strip():
+              raise SystemExit("Invalid caption or template")
+          matches = []
+          for f in pathlib.Path("templates").glob("*.json"):
+              try:
+                  name = json.loads(f.read_text(encoding="utf-8")).get("name") or f.stem
+                  if name.casefold() == template.strip().casefold():
+                      matches.append(f)
+              except (ValueError, OSError, AttributeError):
+                  pass
+          if len(matches) != 1:
+              raise SystemExit("Template not found uniquely in templates/: " + template)
+          out = pathlib.Path("reel-output")
+          out.mkdir(exist_ok=True)
+          args = [sys.executable, "app/headless_export.py", "--template", str(matches[0]), "--x-url", url, "--out", str(out / "reel.mp4"), "--quality", "high", "--save-cover", "--cover-sheet", str(out / "cover-choices.png"), "--preview", str(out / "preview.png"), "--sit-gap", "-1"]
+          if caption:
+              args += ["--caption", caption]
+          for field, flag, low, high in [("cover_time", "--cover-time", 0, 86400), ("cover_x", "--cover-x", 0, 1)]:
+              value = data.get(field, "")
+              if value not in ("", None):
+                  number = float(value)
+                  if not math.isfinite(number) or not low <= number <= high:
+                      raise SystemExit("Invalid " + field)
+                  args += [flag, str(number)]
+          subprocess.run(args, check=True)
+          for name in ("reel.mp4", "reel_cover.png"):
+              f = out / name
+              if not f.is_file() or not f.stat().st_size:
+                  raise SystemExit("Missing export: " + name)
+          PY
+      - name: Upload reel and cover
+        uses: actions/upload-artifact@v4
+        with:
+          name: reel-export
+          path: reel-output/
+          if-no-files-found: error
+          retention-days: 1
