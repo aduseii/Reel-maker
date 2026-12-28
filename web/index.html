@@ -126,9 +126,11 @@
     </div>
 
     <div class="panel" id="p-cover" hidden>
-      <p class="muted small">Drag the preview to frame the picture. Slide to pick the moment.</p>
-      <h3>Moment</h3>
-      <input type="range" id="coverTime" min="0" max="1" step="0.01" value="0">
+      <p class="muted small">Scroll the scenes and tap one, then slide or use the timeline to pick the exact moment. Drag the preview to frame it.</p>
+      <h3 class="hrow">Scenes <span id="scenesNote" class="muted small"></span></h3>
+      <div id="scenes" class="scenes" role="listbox" aria-label="Scenes"></div>
+      <h3 class="hrow">Moment <span id="coverAt" class="muted small"></span></h3>
+      <input type="range" id="coverTime" min="0" max="1" step="0.04" value="0" aria-label="Cover moment">
       <div class="slider" data-k="cover.zoom" data-min="100" data-max="400" data-label="Zoom" data-suffix="%"></div>
       <h3>Title</h3>
       <input type="text" id="coverTitle" placeholder="Title (optional)">

@@ -28,6 +28,21 @@ button, .btn, select, input, textarea { font: inherit; color: inherit; }
 .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 28ch; }
 [hidden] { display: none !important; }
 
+/* Cover: scrollable scene strip */
+.hrow { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.hrow span { font-weight: 500; text-transform: none; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.scenes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; max-height: 236px; overflow-y: auto;
+  overscroll-behavior: contain; padding: 2px; margin: 0 -2px; scrollbar-width: thin; min-height: 60px; }
+.scenes button { position: relative; aspect-ratio: 16 / 9; padding: 0; border: 2px solid transparent;
+  border-radius: 8px; overflow: hidden; background: var(--raised); cursor: pointer; }
+.scenes button img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.scenes button span { position: absolute; left: 4px; bottom: 3px; padding: 0 4px; border-radius: 4px; font-size: 11px;
+  background: rgba(0,0,0,.65); color: #fff; font-variant-numeric: tabular-nums; }
+.scenes button:hover { border-color: var(--line2); }
+.scenes button.on { border-color: var(--accent); }
+.scenes button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.scenes .ph { aspect-ratio: 16 / 9; border-radius: 8px; background: var(--raised); opacity: .5; }
+
 .top { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--panel); flex: none; }
 .logo { width: 26px; height: 26px; border-radius: 7px; }
 .brand { font-weight: 700; margin-right: 6px; }
@@ -160,6 +175,9 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   .tabs button svg { display: block; width: 22px; height: 22px; }
   .tabs button.on { color: var(--accent); }
   .seg button { padding: 9px 4px; }
+  /* phones: one row that scrolls sideways, so the preview keeps its room */
+  .scenes { display: flex; max-height: none; overflow: auto hidden; overscroll-behavior-x: contain; scroll-snap-type: x proximity; padding-bottom: 6px; }
+  .scenes button, .scenes .ph { flex: none; width: 116px; scroll-snap-align: start; }
   .check { margin: 12px 0; }
   .check input { width: 22px; height: 22px; }
   .layers li { padding: 12px; }
