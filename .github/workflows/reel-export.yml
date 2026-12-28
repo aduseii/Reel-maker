@@ -11,6 +11,10 @@ on:
         description: Caption text (blank uses the original post)
         required: false
         type: string
+      show:
+        description: Optional show name for the Instagram caption and hashtags (blank finds it in the caption)
+        required: false
+        type: string
       template:
         description: Exact name of a template committed in templates/
         required: true
@@ -83,6 +87,11 @@ jobs:
           args = [sys.executable, "app/headless_export.py", "--template", str(matches[0]), "--x-url", url, "--out", str(out / "reel.mp4"), "--quality", "high", "--save-cover", "--cover-sheet", str(out / "cover-choices.png"), "--preview", str(out / "preview.png"), "--sit-gap", "-1"]
           if caption:
               args += ["--caption", caption]
+          show = data.get("show", "")
+          if not isinstance(show, str) or len(show) > 150:
+              raise SystemExit("Invalid show")
+          if show.strip():
+              args += ["--show", show.strip()]
           for field, flag, low, high in [("cover_time", "--cover-time", 0, 86400), ("cover_x", "--cover-x", 0, 1)]:
               value = data.get(field, "")
               if value not in ("", None):

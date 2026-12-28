@@ -415,6 +415,11 @@ struct IGCaptionSection: View {
                 }
             }
             VStack(alignment: .leading, spacing: 4) {
+                Text("Show").font(.subheadline).foregroundStyle(.secondary)
+                TextField("The show, e.g. The Steve Harvey Show", text: Binding(get: { p.igView.show }, set: { p.igCaption.show = $0 }))
+                    .textFieldStyle(.roundedBorder).textInputAutocapitalization(.words)
+            }
+            VStack(alignment: .leading, spacing: 4) {
                 Text("Source").font(.subheadline).foregroundStyle(.secondary)
                 TextField("Variety", text: Binding(get: { p.igView.source }, set: { p.igCaption.source = $0 }))
                     .textFieldStyle(.roundedBorder).textInputAutocapitalization(.words)

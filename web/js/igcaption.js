@@ -84,8 +84,23 @@ export function findNames(text) {
   return names;
 }
 
-/** House-style caption: tidy spacing, no em dashes, no emojis, ends with punctuation. */
-export function captionFromHeadline(headline, { remembering = false } = {}) {
+/** The show a post is about: the first title written in quotes, or "" (then type it in Show). */
+export function deriveShow(text) {
+  return findTitles(splitSource(text || "")[0])[0] || "";
+}
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** House style puts show titles in single quotes, wherever it is written without quotes, in the show's own spelling. */
+export function quoteShow(text, show) {
+  show = (show || "").trim().replace(/^['‘’"“”]+|['‘’"“”]+$/g, "");
+  if (!show) return text;
+  const pattern = new RegExp(`(?<![\\w'‘"“])${escapeRe(show)}(?![\\w'’"”])`, "gi");
+  return text.replace(pattern, () => `'${show}'`);
+}
+
+/** House-style caption: tidy spacing, no em dashes, no emojis, the show in quotes, ends with punctuation. */
+export function captionFromHeadline(headline, { remembering = false, show = "" } = {}) {
   let t = (headline || "")
     .replace(/\s*\n+\s*/g, " ")
     .replace(/\s*[—–]\s*/g, ", ")
@@ -94,19 +109,24 @@ export function captionFromHeadline(headline, { remembering = false } = {}) {
     .replace(/\s+([,.:;!?])/g, "$1")
     .trim();
   if (!t) return "";
+  t = quoteShow(t, show);
   if (remembering && !/^remembering\b/i.test(t)) t = `Remembering ${t}`;
   if (!/[.!?:]["”'’)]*$/.test(t)) t += ".";
   return t;
 }
 
 /** 5 to 10 hashtags: show titles, names, networks and story type first, then the three defaults. */
-export function hashtagsFor(text, { remembering = false } = {}) {
+export function hashtagsFor(text, { remembering = false, show = "" } = {}) {
   const found = [];
   const add = (tag) => {
     if (!tag || bannedHashtags.has(tag.toLowerCase())) return;
     if (found.some((e) => e.toLowerCase() === tag.toLowerCase())) return;
     found.push(tag);
   };
+  if ((show || "").trim()) {
+    add(tagify(show));
+    text = quoteShow(text, show);   // so its words aren't read as a person's name
+  }
   for (const title of findTitles(text)) add(tagify(title));
   for (const name of findNames(text)) add(tagify(name));
   for (const [p, tag] of networks) if (p.test(text)) add(tag);
@@ -172,12 +192,13 @@ export function splitSource(text) {
 
 /** What the Instagram caption panel keeps for one reel. */
 export function newCaptionState() {
-  return { edited: false, caption: "", source: null, removed: [], extra: [] };  // source null: the post's own credit
+  return { edited: false, caption: "", source: null, show: null, removed: [], extra: [] };  // source null: the post's own credit
 }
 
 /** Everything the panel shows, worked out from the reel's caption box words. */
 export function captionView(st, headline, remembering = false) {
-  const opts = { remembering };
+  const show = st.show == null ? deriveShow(headline) : st.show.trim();
+  const opts = { remembering, show };
   const auto = captionFromHeadline(splitSource(headline)[0], opts);
   const caption = st.edited ? st.caption : auto;
   const autoTags = hashtagsFor(`${headline}\n${caption}`, opts);
@@ -186,7 +207,7 @@ export function captionView(st, headline, remembering = false) {
   const all = [...autoTags.filter((t) => !isDefault(t)), ...own, ...autoTags.filter(isDefault)];
   const active = all.filter((t) => !st.removed.includes(t.toLowerCase()));
   const source = st.source == null ? splitSource(headline)[1] : st.source;
-  return { caption, all, active, source, final: fullCaption(caption, active, source) };
+  return { caption, all, active, source, show, final: fullCaption(caption, active, source) };
 }
 
 export function toggleTag(st, tag) {

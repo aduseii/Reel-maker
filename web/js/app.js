@@ -1047,6 +1047,8 @@ function renderIG() {
   const text = $("#igText");
   if (text.value !== v.caption && document.activeElement !== text) text.value = v.caption;
   $("#igMatch").hidden = !IG_STATE.edited;
+  const show = $("#igShow");
+  if (show.value !== v.show && document.activeElement !== show) show.value = v.show;
   const src = $("#igSource");
   if (src.value !== v.source && document.activeElement !== src) src.value = v.source;
   const key = JSON.stringify([v.all, v.active]);
@@ -1070,6 +1072,7 @@ function renderIG() {
 }
 $("#igText").addEventListener("input", (e) => { IG_STATE.edited = true; IG_STATE.caption = e.target.value; renderIG(); });
 $("#igMatch").addEventListener("click", () => { IG_STATE.edited = false; IG_STATE.caption = ""; renderIG(); });
+$("#igShow").addEventListener("input", (e) => { IG_STATE.show = e.target.value; renderIG(); });
 $("#igSource").addEventListener("input", (e) => { IG_STATE.source = e.target.value; renderIG(); });
 $("#igNewTag").addEventListener("input", (e) => { $("#igAddBtn").disabled = !e.target.value.trim(); });
 $("#igAdd").addEventListener("submit", (e) => {

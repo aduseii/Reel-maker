@@ -105,8 +105,24 @@ def find_names(text):
     return out
 
 
-def caption_from_headline(headline, remembering=False):
-    """House-style caption: tidy spacing, no em dashes, no emojis, ends with punctuation."""
+def derive_show(text):
+    """The show a post is about: the first title written in quotes, or "" (then type it in Show)."""
+    titles = find_titles(split_source(text or "")[0])
+    return titles[0] if titles else ""
+
+
+def quote_show(text, show):
+    """House style puts show titles in single quotes: "The Office" -> 'The Office', wherever it is
+    written without quotes, in the show's own spelling."""
+    show = (show or "").strip().strip("'‘’\"“”")
+    if not show:
+        return text
+    pattern = re.compile(rf"(?<![\w'‘\"“]){re.escape(show)}(?![\w'’\"”])", re.I)
+    return pattern.sub(lambda m: f"'{show}'", text)
+
+
+def caption_from_headline(headline, remembering=False, show=""):
+    """House-style caption: tidy spacing, no em dashes, no emojis, the show in quotes, ends with punctuation."""
     t = re.sub(r"\s*\n+\s*", " ", headline or "")
     t = re.sub(r"\s*[—–]\s*", ", ", t)
     t = _EMOJI.sub("", t)
@@ -114,6 +130,7 @@ def caption_from_headline(headline, remembering=False):
     t = re.sub(r"\s+([,.:;!?])", r"\1", t).strip()
     if not t:
         return ""
+    t = quote_show(t, show)
     if remembering and not re.match(r"(?i)remembering\b", t):
         t = f"Remembering {t}"
     # A closing quote only ends the sentence when punctuation sits inside it: ...on 'Abbott Elementary'.
@@ -122,8 +139,8 @@ def caption_from_headline(headline, remembering=False):
     return t
 
 
-def hashtags_for(text, remembering=False):
-    """5 to 10 hashtags: show titles, names, networks and story type first, then the three defaults."""
+def hashtags_for(text, remembering=False, show=""):
+    """5 to 10 hashtags: the show, other titles, names, networks and story type first, then the three defaults."""
     found = []
 
     def add(tag):
@@ -133,6 +150,9 @@ def hashtags_for(text, remembering=False):
             return
         found.append(tag)
 
+    if (show or "").strip():
+        add(tagify(show))
+        text = quote_show(text, show)      # so its words aren't read as a person's name
     for title in find_titles(text):
         add(tagify(title))
     for name in find_names(text):
@@ -226,18 +246,24 @@ class CaptionState:
         self.edited = False
         self.caption = ""
         self.source = None     # None: use the post's own credit, if it has one
+        self.show = None       # None: the show named in quotes in the caption box, if any
         self.removed = []      # lower-case tags left out
         self.extra = []        # tags you typed
 
+    def show_for(self, headline):
+        """What you typed (even nothing), otherwise the show found in the caption box."""
+        return derive_show(headline) if self.show is None else self.show.strip()
+
     def auto_caption(self, headline, remembering=False):
-        return caption_from_headline(split_source(headline)[0], remembering)
+        return caption_from_headline(split_source(headline)[0], remembering, self.show_for(headline))
 
     def caption_text(self, headline, remembering=False):
         return self.caption if self.edited else self.auto_caption(headline, remembering)
 
     def all_tags(self, headline, remembering=False):
         """Found tags, then your own, then the three defaults (they always close the list)."""
-        auto = hashtags_for(f"{headline}\n{self.caption_text(headline, remembering)}", remembering)
+        auto = hashtags_for(f"{headline}\n{self.caption_text(headline, remembering)}", remembering,
+                            self.show_for(headline))
         is_default = lambda t: t.lower() in DEFAULT_HASHTAGS  # noqa: E731
         own = [t for t in self.extra if not any(a.lower() == t.lower() for a in auto)]
         return [t for t in auto if not is_default(t)] + own + [t for t in auto if is_default(t)]
@@ -270,7 +296,7 @@ class CaptionState:
         return tag
 
     def to_dict(self):
-        return {"edited": self.edited, "caption": self.caption, "source": self.source,
+        return {"edited": self.edited, "caption": self.caption, "source": self.source, "show": self.show,
                 "removed": list(self.removed), "extra": list(self.extra)}
 
     def load(self, d):
@@ -279,5 +305,6 @@ class CaptionState:
             self.edited = d.get("edited") is True
             self.caption = str(d.get("caption") or "")
             self.source = None if d.get("source") is None else str(d.get("source"))
+            self.show = None if d.get("show") is None else str(d.get("show"))
             self.removed = [str(x) for x in d.get("removed") or []]
             self.extra = [str(x) for x in d.get("extra") or []]

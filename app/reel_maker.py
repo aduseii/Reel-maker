@@ -2310,6 +2310,12 @@ class ReelMaker(QMainWindow):
         self.ig_match.setCursor(Qt.PointingHandCursor)
         self.ig_match.clicked.connect(self.ig_match_again)
         pg.add(row(self.ig_match, None))
+        self.ig_show = QLineEdit()
+        self.ig_show.setPlaceholderText("The show, e.g. The Steve Harvey Show")
+        self.ig_show.setToolTip("Puts the show in quotes in the caption and makes it the first hashtag. Filled in "
+                                "when the caption box names a show in quotes; type it when it doesn't, or to fix it.")
+        self.ig_show.textEdited.connect(self.on_ig_show)
+        pg.add(field("Show", self.ig_show))
         self.ig_source = QLineEdit()
         self.ig_source.setPlaceholderText("Variety")
         self.ig_source.setToolTip("Shown as (via Source) under the caption. Filled from the post's own credit, "
@@ -2364,6 +2370,9 @@ class ReelMaker(QMainWindow):
             self.ig_text.setPlainText(text)
             self.ig_text.blockSignals(False)
         self.ig_match.setVisible(self.igc.edited)
+        show = self.igc.show_for(head)
+        if self.ig_show.text() != show and not self.ig_show.hasFocus():
+            self.ig_show.setText(show)
         src = self.igc.source_for(head)
         if self.ig_source.text() != src and not self.ig_source.hasFocus():
             self.ig_source.setText(src)
@@ -2403,6 +2412,10 @@ class ReelMaker(QMainWindow):
         self.igc.caption = ""
         self.ig_text.clearFocus()
         self.refresh_ig_caption()
+
+    def on_ig_show(self, text):
+        self.igc.show = text
+        self.ig_timer.start()
 
     def on_ig_source(self, text):
         self.igc.source = text

@@ -118,14 +118,29 @@ enum IGCaption {
         }
     }
 
-    /// House-style caption: tidy spacing, no em dashes, no emojis, ends with punctuation.
-    static func captionFromHeadline(_ headline: String, remembering: Bool = false) -> String {
+    /// The show a post is about: the first title written in quotes, or "" (then type it in Show).
+    static func deriveShow(_ text: String) -> String {
+        findTitles(splitSource(text).0).first ?? ""
+    }
+
+    /// House style puts show titles in single quotes, wherever it is written without quotes, in the show's own spelling.
+    static func quoteShow(_ text: String, _ show: String) -> String {
+        let name = show.trimmingCharacters(in: CharacterSet(charactersIn: " \t\n'‘’\"“”"))
+        if name.isEmpty { return text }
+        let pattern = #"(?<![\w'‘"“])"# + NSRegularExpression.escapedPattern(for: name) + #"(?![\w'’"”])"#
+        let template = NSRegularExpression.escapedTemplate(for: "'\(name)'")
+        return replace(text, pattern, template, .caseInsensitive)
+    }
+
+    /// House-style caption: tidy spacing, no em dashes, no emojis, the show in quotes, ends with punctuation.
+    static func captionFromHeadline(_ headline: String, remembering: Bool = false, show: String = "") -> String {
         var t = replace(headline, "\\s*\\n+\\s*", " ")
         t = replace(t, "\\s*[—–]\\s*", ", ")
         t = withoutEmoji(t)
         t = replace(t, "\\s{2,}", " ")
         t = replace(t, "\\s+([,.:;!?])", "$1").trimmingCharacters(in: .whitespacesAndNewlines)
         if t.isEmpty { return "" }
+        t = quoteShow(t, show)
         if remembering && !test(t, "^remembering\\b", .caseInsensitive) { t = "Remembering \(t)" }
         if !test(t, "[.!?:][\"”'’)]*$") { t += "." }
         return t
@@ -142,12 +157,17 @@ enum IGCaption {
     }
 
     /// 5 to 10 hashtags: show titles, names, networks and story type first, then the three defaults.
-    static func hashtags(for text: String, remembering: Bool = false) -> [String] {
+    static func hashtags(for input: String, remembering: Bool = false, show: String = "") -> [String] {
+        var text = input
         var found: [String] = []
         func add(_ tag: String) {
             if tag.isEmpty || bannedHashtags.contains(tag.lowercased()) { return }
             if found.contains(where: { $0.lowercased() == tag.lowercased() }) { return }
             found.append(tag)
+        }
+        if !show.trimmingCharacters(in: .whitespaces).isEmpty {
+            add(tagify(show))
+            text = quoteShow(text, show)     // so its words aren't read as a person's name
         }
         for t in findTitles(text) { add(tagify(t)) }
         for n in findNames(text) { add(tagify(n)) }
@@ -229,22 +249,24 @@ struct IGCaptionState: Equatable {
     var edited = false
     var caption = ""
     var source: String? = nil        // nil: the post's own credit, if it has one
+    var show: String? = nil          // nil: the show named in quotes in the caption box, if any
     var removed: [String] = []       // lower-case tags left out
     var extra: [String] = []         // tags you typed
 
-    struct View_ { var caption: String; var all: [String]; var active: [String]; var source: String; var final: String }
+    struct View_ { var caption: String; var all: [String]; var active: [String]; var source: String; var show: String; var final: String }
 
     func view(_ headline: String, remembering: Bool = false) -> View_ {
         let split = IGCaption.splitSource(headline)
-        let auto = IGCaption.captionFromHeadline(split.0, remembering: remembering)
+        let showName = show?.trimmingCharacters(in: .whitespacesAndNewlines) ?? IGCaption.deriveShow(headline)
+        let auto = IGCaption.captionFromHeadline(split.0, remembering: remembering, show: showName)
         let cap = edited ? caption : auto
-        let autoTags = IGCaption.hashtags(for: "\(headline)\n\(cap)", remembering: remembering)
+        let autoTags = IGCaption.hashtags(for: "\(headline)\n\(cap)", remembering: remembering, show: showName)
         let isDefault = { (t: String) in IGCaption.defaultHashtags.contains(t.lowercased()) }
         let own = extra.filter { t in !autoTags.contains(where: { $0.lowercased() == t.lowercased() }) }
         let all = autoTags.filter { !isDefault($0) } + own + autoTags.filter(isDefault)
         let active = all.filter { !removed.contains($0.lowercased()) }
         let src = source ?? split.1
-        return View_(caption: cap, all: all, active: active, source: src, final: IGCaption.fullCaption(cap, active, source: src))
+        return View_(caption: cap, all: all, active: active, source: src, show: showName, final: IGCaption.fullCaption(cap, active, source: src))
     }
 
     mutating func toggle(_ tag: String) {
