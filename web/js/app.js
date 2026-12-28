@@ -338,6 +338,7 @@ async function openVideo(file) {
   status(`${video.videoWidth} × ${video.videoHeight} loaded. Trim it, then pick a cover and export.`);
   refresh();
   resetHistory();
+  if (R.tab === "cover") { grabCover(); scanScenes(); }
   if (R.pendingPost) {
     const post = R.pendingPost; R.pendingPost = null;
     const note = fillCaption(post.caption);
@@ -414,12 +415,16 @@ function updateTransport() {
     const t = tAt(e);
     if (mode === "s") { R.trimStart = Math.min(t, R.trimEnd - 0.2); video.currentTime = R.trimStart; }
     else if (mode === "e") { R.trimEnd = Math.max(t, R.trimStart + 0.2); video.currentTime = R.trimEnd; }
+    else if (R.tab === "cover") setCoverTime(t);
     else video.currentTime = t;
     updateTransport();
   };
   el.addEventListener("pointermove", move);
   el.addEventListener("pointerup", () => {
-    if (mode === "s" || mode === "e") { video.currentTime = R.trimStart; R.coverTime = Math.min(Math.max(R.coverTime, R.trimStart), R.trimEnd); commit(); }
+    if (mode === "s" || mode === "e") {
+      video.currentTime = R.trimStart; R.coverTime = Math.min(Math.max(R.coverTime, R.trimStart), R.trimEnd); commit();
+      if (R.tab === "cover") { grabCover(); scanScenes(); }
+    }
     mode = null;
     if (was) play();
   });
@@ -501,7 +506,7 @@ function showTab(t) {
   R.tab = t;
   $$(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
   ["frame", "layers", "cover", "export"].forEach((n) => ($(`#p-${n}`).hidden = n !== t));
-  if (t === "cover") { if (R.playing) pause(); grabCover(); }
+  if (t === "cover") { if (R.playing) pause(); grabCover(); scanScenes(); }
   draw();
 }
 $$(".tabs button").forEach((b) => b.addEventListener("click", () => {
@@ -511,15 +516,118 @@ $$(".tabs button").forEach((b) => b.addEventListener("click", () => {
 }));
 $("#grabber").addEventListener("click", () => document.body.classList.toggle("sheet-closed"));
 
+/** Show the frame at R.coverTime. Safe to call on every slider or timeline move: while a seek is
+ *  running, later calls only note the newest time, and the last one always wins. */
+let grabbing = false, grabAgain = false;
 async function grabCover() {
   if (!R.url) return;
-  video.currentTime = R.coverTime;
-  await new Promise((r) => video.addEventListener("seeked", r, { once: true }));
-  const c = R.coverFrame && R.coverFrame.width === video.videoWidth ? R.coverFrame : document.createElement("canvas");
-  c.width = video.videoWidth; c.height = video.videoHeight;
-  c.getContext("2d").drawImage(video, 0, 0);
-  R.coverFrame = c;
+  if (grabbing) { grabAgain = true; return; }
+  grabbing = true;
+  do {
+    grabAgain = false;
+    const t = R.coverTime;
+    if (Math.abs(video.currentTime - t) > 0.001) {
+      const seeked = new Promise((r) => video.addEventListener("seeked", r, { once: true }));
+      video.currentTime = t;
+      await seeked;
+    }
+    const c = R.coverFrame && R.coverFrame.width === video.videoWidth ? R.coverFrame : document.createElement("canvas");
+    c.width = video.videoWidth; c.height = video.videoHeight;
+    c.getContext("2d").drawImage(video, 0, 0);
+    R.coverFrame = c;
+  } while (grabAgain);
+  grabbing = false;
+  syncCoverUI();
   draw();
+}
+function setCoverTime(t) {
+  R.coverTime = Math.min(Math.max(t, R.trimStart), R.trimEnd);
+  syncCoverUI();
+  grabCover();
+}
+function syncCoverUI() {
+  const ct = $("#coverTime");
+  ct.min = R.trimStart; ct.max = Math.max(R.trimStart + 0.01, R.trimEnd);
+  ct.value = R.coverTime;
+  $("#coverAt").textContent = R.url ? fmt(R.coverTime - R.trimStart) : "";
+  // the scene that holds the cover moment is outlined, and scrolled into view when it changes
+  let on = null;
+  for (const b of $("#scenes").children) if (b.dataset.t !== undefined && Number(b.dataset.start) <= R.coverTime + 0.001) on = b;
+  for (const b of $("#scenes").children) {
+    const yes = b === on;
+    if (yes && !b.classList.contains("on")) b.scrollIntoView({ block: "nearest", inline: "nearest" });
+    b.classList.toggle("on", yes);
+    if (b.dataset.t !== undefined) b.setAttribute("aria-selected", String(yes));
+  }
+}
+
+// ---------------------------------------------------------------- cover: scene strip
+// A second, hidden video steps through the clip so the editor's own video isn't disturbed. Each
+// sampled frame is shrunk to 32 × 18 and compared with the one before: a big change is a cut, and
+// starts a new scene. A long shot without cuts still gets a new tile every few seconds.
+const scan = { key: "", token: 0 };
+const scanVideo = document.createElement("video");
+scanVideo.muted = true; scanVideo.playsInline = true; scanVideo.preload = "auto";
+async function scanScenes() {
+  const key = `${R.url}|${R.trimStart.toFixed(2)}|${R.trimEnd.toFixed(2)}`;
+  if (!R.url || key === scan.key) return;
+  scan.key = key;
+  const token = ++scan.token, alive = () => token === scan.token && R.url;
+  const strip = $("#scenes"), note = $("#scenesNote");
+  strip.replaceChildren(...Array.from({ length: 6 }, () => Object.assign(document.createElement("div"), { className: "ph" })));
+  note.textContent = "Finding scenes…";
+  const seekTo = (t) => new Promise((res) => {
+    const done = () => { clearTimeout(to); scanVideo.removeEventListener("seeked", done); res(); };
+    const to = setTimeout(done, 3000);
+    scanVideo.addEventListener("seeked", done);
+    scanVideo.currentTime = t;
+  });
+  if (scanVideo.src !== R.url) {
+    scanVideo.src = R.url;
+    await new Promise((res) => { scanVideo.addEventListener("loadeddata", res, { once: true }); scanVideo.addEventListener("error", res, { once: true }); });
+    await scanVideo.play().catch(() => {});        // iPhones only decode frames after a play
+    scanVideo.pause();
+  }
+  if (!alive()) return;
+  const a = R.trimStart, b = R.trimEnd, len = b - a;
+  const step = Math.max(0.5, len / 160), every = Math.max(4, len / 40);
+  const small = document.createElement("canvas"); small.width = 32; small.height = 18;
+  const sx = small.getContext("2d", { willReadFrequently: true });
+  const thumbW = 232, thumbH = Math.round((thumbW * (scanVideo.videoHeight || 9)) / (scanVideo.videoWidth || 16));
+  const thumb = document.createElement("canvas"); thumb.width = thumbW; thumb.height = thumbH;
+  const tx = thumb.getContext("2d");
+  let prev = null, lastTile = a, first = true, count = 0, pending = null;
+  const addTile = (start, at) => {
+    if (first) { strip.replaceChildren(); first = false; }
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.setAttribute("role", "option");
+    btn.dataset.start = start; btn.dataset.t = at;
+    btn.title = `Use the frame at ${fmt(at - a)}`;
+    const img = new Image(); img.alt = ""; img.src = thumb.toDataURL("image/jpeg", 0.7);
+    const lab = document.createElement("span"); lab.textContent = fmt(at - a);
+    btn.append(img, lab);
+    btn.addEventListener("click", () => setCoverTime(Number(btn.dataset.t)));
+    strip.appendChild(btn); count++;
+    syncCoverUI();
+  };
+  for (let t = a; t <= b - 0.05; t += step) {
+    await seekTo(t);
+    if (!alive()) return;
+    note.textContent = `Finding scenes… ${Math.round((100 * (t - a)) / len)}%`;
+    sx.drawImage(scanVideo, 0, 0, 32, 18);
+    const px = sx.getImageData(0, 0, 32, 18).data;
+    let diff = 0;
+    if (prev) { for (let i = 0; i < px.length; i += 4) diff += Math.abs(px[i] - prev[i]) + Math.abs(px[i + 1] - prev[i + 1]) + Math.abs(px[i + 2] - prev[i + 2]); diff /= 576 * 3; }
+    prev = px;
+    const grab = () => tx.drawImage(scanVideo, 0, 0, thumbW, thumbH);
+    // a scene's tile shows a frame a moment after the cut, so it isn't caught mid-transition
+    if (pending !== null) { grab(); addTile(pending, t); lastTile = pending; pending = null; }
+    else if (!count) { grab(); addTile(a, t); lastTile = a; }
+    else if (diff > 28) pending = t;
+    else if (t - lastTile >= every) { grab(); addTile(t, t); lastTile = t; }
+  }
+  if (pending !== null) { tx.drawImage(scanVideo, 0, 0, thumbW, thumbH); addTile(pending, pending); }
+  if (alive()) note.textContent = count === 1 ? "1 scene" : `${count} scenes`;
 }
 
 // generic sliders: data-k = "video.scale" | "cover.zoom" | "l.size" …
@@ -619,8 +727,7 @@ $("#weight").addEventListener("change", (e) => { const l = selected(); if (l) { 
 $("#words").addEventListener("input", (e) => { const l = selected(); if (l) { l.text = e.target.value; refresh(false); renderList(); commit(); } });
 $("#resetVideo").addEventListener("click", () => { Object.assign(S.video, { scale: 100, dx: 0, dy: 0 }); refresh(); commit(); });
 $("#coverTitle").addEventListener("input", (e) => { S.cover.title = e.target.value; $("#titleCtl").hidden = !S.cover.title; draw(); commit(); });
-$("#coverTime").addEventListener("change", (e) => { R.coverTime = Number(e.target.value); grabCover(); });
-$("#coverTime").addEventListener("input", (e) => { R.coverTime = Number(e.target.value); video.currentTime = R.coverTime; });
+$("#coverTime").addEventListener("input", (e) => setCoverTime(Number(e.target.value)));
 $("#saveCover").addEventListener("click", () => {
   coverCanvas().toBlob((b) => saveBlob(b, (R.name.replace(/\.[^.]+$/, "") || "reel") + "_cover.png"), "image/png");
 });
@@ -663,8 +770,7 @@ function syncPanel() {
   $("#bgColorRow").hidden = S.background.mode !== "custom";
   $("#coverTitle").value = S.cover.title;
   $("#titleCtl").hidden = !S.cover.title;
-  const ct = $("#coverTime");
-  ct.min = R.trimStart; ct.max = Math.max(R.trimStart + 0.01, R.trimEnd); ct.value = R.coverTime;
+  syncCoverUI();
   // locked: the layout can't change, the words can
   $("#lockedNote").hidden = !R.locked;
   $("#lock").classList.toggle("on", R.locked);
