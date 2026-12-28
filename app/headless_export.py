@@ -263,6 +263,34 @@ def export(a):
             o.attach_gap = float(a.sit_gap)
             w.sit_on_video(o, o.attach_gap)
 
+    if a.caption_align:
+        for o in rm.caption_boxes(w.layers):
+            o.align = a.caption_align
+    if a.center_stack:
+        caps = rm.caption_boxes(w.layers)
+        above = []
+        if caps:
+            cap_top = min(o.rect().top() for o in caps)
+            above = [o for o in w.layers if o not in caps and o.rect().bottom() <= cap_top + 1]
+
+        def stack():
+            for o in caps:
+                w.sit_on_video(o, o.attach_gap if o.attach_gap is not None else 16.0)
+            if caps:
+                top = min(o.rect().top() for o in caps)
+                for o in above:         # logos above the caption sit just above it
+                    r = o.rect()
+                    o.move_to(r.left(), top - a.logo_gap - r.height())
+            vr = w.video_rect()
+            return (min([o.rect().top() for o in caps + above] + [vr.top()]),
+                    max([o.rect().bottom() for o in caps + above] + [vr.bottom()]))
+
+        top, bottom = stack()
+        shift = round(H / 2 - (top + bottom) / 2)
+        w.dy.setValue(w.dy.value() + shift)
+        top, bottom = stack()
+        say(f"Centred the logo, caption and video together: {top:.0f} to {bottom:.0f} px of {H}")
+
     if a.start is not None:
         w.t_start.setValue(max(0.0, a.start))
     if a.end is not None:
@@ -360,6 +388,10 @@ def main(argv=None):
     ap.add_argument("--sit-gap", type=float, default=16,
                     help="the caption sits this many px above the video (default 16, the app's default); "
                          "-1 keeps the template's own placement")
+    ap.add_argument("--center-stack", action="store_true",
+                    help="centre the logo, caption and video as one group, top to bottom")
+    ap.add_argument("--logo-gap", type=float, default=40, help="with --center-stack: px between a logo and the caption")
+    ap.add_argument("--caption-align", choices=["left", "center", "right"], help="caption text alignment")
     ap.add_argument("--quality", choices=["high", "standard", "small"], default="high")
     ap.add_argument("--fps", choices=["30", "60", "source"], help="frame rate (default: the template's)")
     ap.add_argument("--preview", help="also save a still of the first frame with the layout, as a PNG")
