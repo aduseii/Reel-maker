@@ -59,6 +59,7 @@ final class Project: ObservableObject {
     @Published var bgBlur: UIImage?
     @Published var status = "Open a video to start."
     @Published var pendingCaption: String?
+    @Published var igCaption = IGCaptionState()     // this reel's Instagram caption (Export tab)
 
     let player = AVPlayer()
     private var timeObserver: Any?
@@ -210,6 +211,7 @@ final class Project: ObservableObject {
     // MARK: video
     func load(url: URL) {
         videoURL = url
+        igCaption = IGCaptionState()                // a new reel starts a new Instagram caption
         let asset = AVURLAsset(url: url)
         let item = AVPlayerItem(asset: asset)
         player.replaceCurrentItem(with: item)
@@ -317,6 +319,15 @@ final class Project: ObservableObject {
         let y = min(max(cy ?? coverCY, (h / 2) / sh), 1 - (h / 2) / sh)
         return CGRect(x: x * sw - w / 2, y: y * sh - h / 2, width: w, height: h)
     }
+
+    // MARK: Instagram caption (as in Instagram Studio)
+    /// The reel's own words: the caption box (the Studio's headline).
+    var igHeadline: String {
+        Project.captionIndices(layers).map { layers[$0].text }
+            .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ""
+    }
+    var igRemembering: Bool { (templateName ?? "").lowercased().contains("remember") }
+    var igView: IGCaptionState.View_ { igCaption.view(igHeadline, remembering: igRemembering) }
 
     // MARK: templates
     /// The caption box(es): ticked "Caption box", otherwise the first text box. X imports fill it, and

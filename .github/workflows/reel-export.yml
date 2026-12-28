@@ -95,8 +95,12 @@ jobs:
               f = out / name
               if not f.is_file() or not f.stat().st_size:
                   raise SystemExit("Missing export: " + name)
+          ig = out / "reel_instagram.txt"
+          if ig.is_file() and os.environ.get("GITHUB_STEP_SUMMARY"):
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+                  f.write("### Instagram caption\n\n```\n" + ig.read_text(encoding="utf-8") + "```\n")
           PY
-      - name: Upload reel and cover
+      - name: Upload reel, cover and Instagram caption
         uses: actions/upload-artifact@v4
         with:
           name: reel-export

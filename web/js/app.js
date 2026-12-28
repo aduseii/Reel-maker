@@ -4,6 +4,7 @@ import { exportReel } from "./export.js";
 import * as store from "./store.js";
 import * as cloud from "./cloud.js";
 import * as X from "./ximport.js";
+import * as IG from "./igcaption.js";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -23,6 +24,8 @@ const R = {
   coverFrame: null, guideX: false,
 };
 let nextId = 1;
+let IG_STATE = IG.newCaptionState();   // this reel's Instagram caption (Export tab)
+let igShownTags = "";
 const video = $("#src");
 const view = $("#view");
 const ctx = view.getContext("2d");
@@ -198,6 +201,7 @@ function refresh(syncUI = true) {
   renderOverlay();
   draw();
   if (syncUI) syncPanel();
+  renderIG();
 }
 setOnAssetLoaded(() => refresh(false));
 document.fonts && document.fonts.ready.then(() => refresh(false));
@@ -323,6 +327,7 @@ const fmt = (t) => { t = Math.max(0, t); return `${Math.floor(t / 60)}:${(t % 60
 async function openVideo(file) {
   if (R.url) URL.revokeObjectURL(R.url);
   R.file = file; R.url = URL.createObjectURL(file); R.name = file.name;
+  IG_STATE = IG.newCaptionState();          // a new reel starts a new Instagram caption
   $("#fileName").textContent = file.name;
   video.src = R.url;
   status("Loading the video…");
@@ -926,6 +931,65 @@ $("#exportBtn2").addEventListener("click", doExport);
 $("#exCancel").addEventListener("click", () => { exSignal.cancel = true; });
 $("#exClose").addEventListener("click", () => exDialog.close());
 $("#exShare").addEventListener("click", () => { navigator.share({ files: [exResult] }).catch(() => {}); });
+
+// ---------------------------------------------------------------- Instagram caption (as in Instagram Studio)
+function igHeadline() { return captionBoxes(S.layers).map((l) => l.text || "").find((t) => t.trim()) || ""; }
+function igRemembering() { return /remember/i.test(S.name || ""); }
+function igView() { return IG.captionView(IG_STATE, igHeadline(), igRemembering()); }
+function renderIG() {
+  const v = igView();
+  const text = $("#igText");
+  if (text.value !== v.caption && document.activeElement !== text) text.value = v.caption;
+  $("#igMatch").hidden = !IG_STATE.edited;
+  const src = $("#igSource");
+  if (src.value !== v.source && document.activeElement !== src) src.value = v.source;
+  const key = JSON.stringify([v.all, v.active]);
+  if (key !== igShownTags) {
+    igShownTags = key;
+    const box = $("#igChips");
+    box.replaceChildren(...v.all.map((tag) => {
+      const on = v.active.includes(tag);
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = tag;
+      b.setAttribute("aria-pressed", String(on));
+      b.title = on ? "Tap to leave out" : "Tap to include";
+      b.addEventListener("click", () => { IG.toggleTag(IG_STATE, tag); renderIG(); });
+      return b;
+    }));
+  }
+  $("#igTagsLabel").textContent = `Hashtags · ${v.active.length}${v.active.length > 10 ? " (Instagram works best with 10 or fewer)" : ""}`;
+  $("#igPreview").textContent = v.final || "Your caption appears here.";
+  $("#igCopy").disabled = !v.final;
+  $("#exCopyCaption").hidden = !v.final;
+}
+$("#igText").addEventListener("input", (e) => { IG_STATE.edited = true; IG_STATE.caption = e.target.value; renderIG(); });
+$("#igMatch").addEventListener("click", () => { IG_STATE.edited = false; IG_STATE.caption = ""; renderIG(); });
+$("#igSource").addEventListener("input", (e) => { IG_STATE.source = e.target.value; renderIG(); });
+$("#igNewTag").addEventListener("input", (e) => { $("#igAddBtn").disabled = !e.target.value.trim(); });
+$("#igAdd").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const inp = $("#igNewTag");
+  if (inp.value.trim() && !IG.addTag(IG_STATE, inp.value, igHeadline(), igRemembering())) status("That hashtag can't be used.");
+  inp.value = ""; $("#igAddBtn").disabled = true;
+  renderIG();
+});
+async function copyIGCaption(btn) {
+  const text = igView().final;
+  if (!text) return;
+  try { await navigator.clipboard.writeText(text); }
+  catch {
+    const area = document.createElement("textarea");
+    area.value = text; document.body.append(area); area.select();
+    document.execCommand("copy"); area.remove();
+  }
+  const was = btn.textContent;
+  btn.textContent = "Copied ✓";
+  setTimeout(() => (btn.textContent = was), 2000);
+  status("Instagram caption copied.");
+}
+$("#igCopy").addEventListener("click", (e) => copyIGCaption(e.currentTarget));
+$("#exCopyCaption").addEventListener("click", (e) => copyIGCaption(e.currentTarget));
+renderIG();
 
 // ---------------------------------------------------------------- X import
 const xDialog = $("#xDialog");

@@ -92,7 +92,7 @@ EOF
 
 echo "==> App files"
 mkdir -p "$STAGE/app"
-cp "$ROOT"/app/{reel_maker.py,core.py,cloud.py,x_import.py,launch.pyw,icon.ico,emoji_list.json} "$STAGE/app/"
+cp "$ROOT"/app/{reel_maker.py,core.py,cloud.py,x_import.py,ig_caption.py,launch.pyw,icon.ico,emoji_list.json} "$STAGE/app/"
 cp -r "$ROOT/app/fonts" "$ROOT/app/emoji" "$STAGE/app/"
 cp "$ROOT/app/icon.ico" "$ROOT/installer/get-ffmpeg.ps1" "$STAGE/"
 
