@@ -217,7 +217,14 @@ struct ImageControls: View {
             SliderRow(label: "Opacity", value: Binding(get: { p.layers[p.selectedIndex ?? 0].opacity * 100 },
                                                        set: { v in p.edit(p.selectedID) { $0.opacity = v / 100 } }), range: 5...100, suffix: "%")
             Toggle("Sit on video", isOn: Binding(get: { p.layers[p.selectedIndex ?? 0].attachGap != nil },
-                                                 set: { on in p.edit(p.selectedID) { $0.attachGap = on ? 24 : nil } }))
+                                                 set: { on in p.edit(p.selectedID) { $0.attachGap = on ? 24 : nil; if on { $0.captionGap = nil } } }))
+            Toggle("Follow caption", isOn: Binding(get: { p.layers[p.selectedIndex ?? 0].captionGap != nil },
+                                                   set: { on in p.edit(p.selectedID) { $0.captionGap = on ? 40 : nil; if on { $0.attachGap = nil } } }))
+            if let i = p.selectedIndex, p.layers[i].captionGap != nil {
+                SliderRow(label: "Gap to caption", value: Binding(get: { p.layers[p.selectedIndex ?? 0].captionGap ?? 40 },
+                                                                  set: { v in p.edit(p.selectedID) { $0.captionGap = v } }),
+                          range: 0...300, step: 2, suffix: " px")
+            }
             Button("Crispest size") { crispest() }
             if let i = p.selectedIndex, let img = p.layers[i].image {
                 let px = img.size.width * img.scale

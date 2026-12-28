@@ -92,6 +92,7 @@ final class Project: ObservableObject {
     /// Re-place attached layers, fit one-line captions and redraw the overlay.
     func refresh() {
         for i in layers.indices { place(&layers[i]) }
+        for i in layers.indices { if let g = layers[i].captionGap { sitAboveCaption(i, g) } }
         overlay = Render.overlay(self)
         if !coverEditing { renderCoverPreviewSoon() }
     }
@@ -109,6 +110,15 @@ final class Project: ObservableObject {
     func sitOnVideo(_ l: inout Layer, _ gap: CGFloat) {
         let r = l.rect
         l.moveTo(left: r.minX, top: videoRect().minY - gap - r.height)
+    }
+
+    /// "Follow caption": a logo's bottom edge a fixed gap above the top of the caption box, so it moves
+    /// down for a short caption and up for a long one. Runs after the caption has its place.
+    func sitAboveCaption(_ i: Int, _ gap: CGFloat) {
+        let caps = Project.captionIndices(layers).filter { $0 != i }
+        guard let top = caps.map({ layers[$0].rect.minY }).min() else { return }
+        let r = layers[i].rect
+        layers[i].moveTo(left: r.minX, top: top - gap - r.height)
     }
 
     func unfit(_ l: inout Layer) { if let b = l.fitBase { l.size = b; l.fitBase = nil } }
@@ -352,7 +362,8 @@ final class Project: ObservableObject {
         d.removeValue(forKey: "saved_at")
         let ls = (d["layers"] as? [[String: Any]] ?? []).map { l -> [String: Any] in
             var l = l
-            if !(l["attach_gap"] is NSNull) && l["attach_gap"] != nil || (l["fit_one_line"] as? Bool) == true { l.removeValue(forKey: "y") }
+            let attached = (!(l["attach_gap"] is NSNull) && l["attach_gap"] != nil) || (!(l["caption_gap"] is NSNull) && l["caption_gap"] != nil)
+            if attached || (l["fit_one_line"] as? Bool) == true { l.removeValue(forKey: "y") }
             if let png = l["png"] as? String { l["png"] = "\(png.count)" }
             l.removeValue(forKey: "raster")
             return l
