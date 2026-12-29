@@ -80,7 +80,7 @@ jobs:
               raise SystemExit("Template not found uniquely in templates/: " + template)
           out = pathlib.Path("reel-output")
           out.mkdir(exist_ok=True)
-          args = [sys.executable, "app/headless_export.py", "--template", str(matches[0]), "--x-url", url, "--out", str(out / "reel.mp4"), "--quality", "high", "--save-cover", "--cover-sheet", str(out / "cover-choices.png"), "--preview", str(out / "preview.png"), "--sit-gap", "-1"]
+          args = [sys.executable, "app/headless_export.py", "--template", str(matches[0]), "--x-url", url, "--out", str(out / "reel.mp4"), "--quality", "high", "--save-cover", "--cover-sheet", str(out / "cover-choices.png"), "--preview", str(out / "preview.png"), "--sit-gap", "16", "--center-stack"]
           if caption:
               args += ["--caption", caption]
           for field, flag, low, high in [("cover_time", "--cover-time", 0, 86400), ("cover_x", "--cover-x", 0, 1)]:
