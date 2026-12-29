@@ -25,6 +25,7 @@ struct Layer: Identifiable, Equatable {
     var w: CGFloat = 760
     var opacity: CGFloat = 1
     var attachGap: CGFloat? = nil      // sits this far above the video and follows it
+    var captionGap: CGFloat? = nil     // image: sits this far above the caption and follows its length
 
     // text
     var text = "Your text here"
@@ -89,6 +90,7 @@ struct Layer: Identifiable, Equatable {
             var d: [String: Any] = ["kind": "image", "name": name, "w": w, "x": x, "y": y, "opacity": opacity,
                                     "svg": svg, "png": (imageData ?? image?.pngData() ?? Data()).base64EncodedString()]
             d["attach_gap"] = attachGap ?? NSNull()
+            d["caption_gap"] = captionGap ?? NSNull()
             if let r = raster { d["raster"] = r.base64EncodedString() }
             return d
         }
@@ -113,6 +115,7 @@ struct Layer: Identifiable, Equatable {
             guard l.image != nil else { return nil }
             l.w = num("w", 240); l.x = num("x", RW / 2); l.y = num("y", RH / 2); l.opacity = num("opacity", 1)
             l.attachGap = (d["attach_gap"] as? NSNumber).map { CGFloat($0.doubleValue) }
+            l.captionGap = (d["caption_gap"] as? NSNumber).map { CGFloat($0.doubleValue) }
             return l
         }
         var l = Layer(kind: .text)

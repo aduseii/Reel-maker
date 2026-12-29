@@ -1227,7 +1227,8 @@ class Canvas(QWidget):
         alt = bool(e.modifiers() & Qt.AltModifier)
         if kind == "move":
             _, ov, ox, oy = self.drag
-            held = getattr(ov, "attach_gap", None) is not None or getattr(ov, "fit_one_line", False)
+            held = (getattr(ov, "attach_gap", None) is not None or getattr(ov, "fit_one_line", False)
+                    or getattr(ov, "caption_gap", None) is not None)
             if held and abs(pt.y() - oy - ov.y) < 12:
                 # placed automatically: small vertical wobble (a click, a sideways drag) keeps it in place
                 ov.x = pt.x() - ox
@@ -1999,6 +2000,20 @@ class ReelMaker(QMainWindow):
         self.replace_btn.setToolTip("Swap the picture but keep its exact size and position")
         self.replace_btn.clicked.connect(self.replace_image)
         v.addWidget(row(self.replace_btn, None))
+        self.follow_btn = QPushButton(" Follow caption")
+        self.follow_btn.setIcon(icon("sit", C["text"], 16))
+        self.follow_btn.setCheckable(True)
+        self.follow_btn.setCursor(Qt.PointingHandCursor)
+        self.follow_btn.setToolTip("Keep this logo a fixed gap above the caption, so it moves down for a short "
+                                   "caption and up for a long one: no empty gap. Drag it to detach.")
+        self.follow_btn.setStyleSheet(f"QPushButton:checked{{background:rgba(242,179,27,0.14);"
+                                      f"border-color:rgba(242,179,27,0.45);color:{C['accent']}}}")
+        self.follow_btn.clicked.connect(self.toggle_follow_caption)
+        self.follow_gap = spin(0, 400, self.settings.value("follow_gap", 40, type=int), " px", 2)
+        self.follow_gap.setToolTip("Space between the logo and the top of the caption")
+        self.follow_gap.setFixedWidth(76)
+        self.follow_gap.valueChanged.connect(self.on_follow_gap)
+        v.addWidget(field("Caption", row(self.follow_btn, label("Gap", "faint"), self.follow_gap, None)))
         return w
 
     def text_controls(self):
@@ -3135,6 +3150,12 @@ class ReelMaker(QMainWindow):
             if o.kind == "image":
                 self.img_size.setValue(int(o.w))
                 self.update_lowres_note(o)
+                cg = getattr(o, "caption_gap", None)
+                self.follow_btn.setChecked(cg is not None)
+                if cg is not None:
+                    self.follow_gap.blockSignals(True)
+                    self.follow_gap.setValue(int(round(cg)))
+                    self.follow_gap.blockSignals(False)
             else:
                 if self.txt_edit.toPlainText() != o.text:
                     self.txt_edit.setPlainText(o.text)
@@ -3283,6 +3304,8 @@ class ReelMaker(QMainWindow):
         o.move_to(left, top)
         if getattr(o, "attach_gap", None) is not None:   # attached layers keep their place on the video
             self.sit_on_video(o, o.attach_gap)
+        if getattr(o, "caption_gap", None) is not None:  # and logos that follow the caption, theirs above it
+            self.sit_above_caption(o, o.caption_gap)
 
 
     def place_layer(self, key, o=None):
@@ -3318,6 +3341,45 @@ class ReelMaker(QMainWindow):
             gap = getattr(o, "attach_gap", None)
             if gap is not None:
                 self.sit_on_video(o, gap)
+        for o in self.layers:          # after the caption has its place: logos that follow it
+            gap = getattr(o, "caption_gap", None)
+            if gap is not None:
+                self.sit_above_caption(o, gap)
+
+    # ---- "Follow caption": a logo's bottom edge a fixed gap above the top of the caption box
+    def sit_above_caption(self, o, gap):
+        caps = [c for c in caption_boxes(self.layers) if c is not o]
+        if not caps:
+            return
+        top = min(c.rect().top() for c in caps)
+        r = o.rect()
+        o.move_to(r.left(), top - gap - r.height())
+
+    def toggle_follow_caption(self, on):
+        o = self.selected()
+        if not o or o.kind != "image" or self.locked:
+            self.follow_btn.setChecked(False)
+            return
+        if on:
+            if not caption_boxes(self.layers):
+                self.follow_btn.setChecked(False)
+                self.status("Add a text box first: the logo follows the caption box.")
+                return
+            o.caption_gap = float(self.follow_gap.value())
+            o.attach_gap = None
+            self.sit_btn.setChecked(False)
+            self.status("The logo now sits just above the caption and moves with it as the caption gets "
+                        "longer or shorter. Drag it to detach.")
+        else:
+            o.caption_gap = None
+        self.layer_changed()
+
+    def on_follow_gap(self, v):
+        self.settings.setValue("follow_gap", v)
+        o = self.selected()
+        if o and getattr(o, "caption_gap", None) is not None and not self.locked:
+            o.caption_gap = float(v)
+            self.changed()
 
     # ---- one-line text: bigger, and placed in the space above the video
     FIT_MAX = 140          # px, the largest one-line size
@@ -3366,6 +3428,9 @@ class ReelMaker(QMainWindow):
             return
         if on:
             o.attach_gap = float(self.sit_gap.value())
+            if getattr(o, "caption_gap", None) is not None:
+                o.caption_gap = None
+                self.follow_btn.setChecked(False)
             self.status("The layer now sits on the video and stays there as the text or video changes. "
                         "Drag it to detach.")
         else:
@@ -3392,6 +3457,10 @@ class ReelMaker(QMainWindow):
             o.attach_gap = None
             if o is self.selected():
                 self.sit_btn.setChecked(False)
+        if getattr(o, "caption_gap", None) is not None:
+            o.caption_gap = None
+            if o is self.selected():
+                self.follow_btn.setChecked(False)
 
     def duplicate_layer(self):
         o = self.selected()
@@ -3433,7 +3502,7 @@ class ReelMaker(QMainWindow):
         key = str(o.img.cacheKey())
         self._img_store[key] = (o.img, o.data, o.svg)
         return {"kind": "image", "name": o.name, "w": o.w, "x": o.x, "y": o.y, "opacity": o.opacity,
-                "attach_gap": o.attach_gap, "img_ref": key}
+                "attach_gap": o.attach_gap, "caption_gap": o.caption_gap, "img_ref": key}
 
     def layer_from_dict(self, ld):
         if ld.get("kind") != "image":
@@ -3443,6 +3512,7 @@ class ReelMaker(QMainWindow):
                              + self._img_store[ld["img_ref"]][1:]))
             o.w, o.x, o.y, o.opacity = ld["w"], ld["x"], ld["y"], ld.get("opacity", 1.0)
             o.attach_gap = ld.get("attach_gap")
+            o.caption_gap = ld.get("caption_gap")
             return o
         return ImageLayer.from_dict(ld)
 
@@ -3765,7 +3835,7 @@ class ReelMaker(QMainWindow):
         d = strip_caption_words(self.template_state("", light=True))
         d.pop("saved_at", None)
         for ld in d.get("layers", []):
-            if ld.get("attach_gap") is not None or ld.get("fit_one_line"):
+            if ld.get("attach_gap") is not None or ld.get("fit_one_line") or ld.get("caption_gap") is not None:
                 ld.pop("y", None)       # placed automatically (follows the video / the caption's length)
         return json.dumps(d, sort_keys=True)
 
@@ -3840,6 +3910,8 @@ class ReelMaker(QMainWindow):
             w_.setEnabled(not lk)
         self.img_size.setEnabled(not lk)
         self.crisp_btn.setEnabled(not lk)
+        self.follow_btn.setEnabled(not lk)
+        self.follow_gap.setEnabled(not lk)
         if lk:
             o = self.selected()
             self.txt_pad.setEnabled(False)

@@ -1,6 +1,6 @@
 """Reel Maker engine: encoder lookup, emoji, text layout and layers."""
 
-__version__ = "1.24.0"
+__version__ = "1.25.0"
 
 import os
 import re
@@ -440,6 +440,7 @@ class ImageLayer:
         self.y = H / 2
         self.opacity = 1.0
         self.attach_gap = None    # set = sits this many px above the video and follows it
+        self.caption_gap = None   # set = sits this many px above the caption and follows its length
 
     def move_to(self, left, top):
         self.x = left + self.w / 2
@@ -456,7 +457,7 @@ class ImageLayer:
     def to_dict(self):
         # "png" holds the original file (PNG, JPEG, WebP or SVG), so a template never re-compresses it
         d = {"kind": "image", "name": self.name, "w": self.w, "x": self.x, "y": self.y,
-             "opacity": self.opacity, "attach_gap": self.attach_gap, "svg": self.svg is not None,
+             "opacity": self.opacity, "attach_gap": self.attach_gap, "caption_gap": self.caption_gap, "svg": self.svg is not None,
              "png": base64.b64encode(self.file_bytes()).decode()}
         if self.svg is not None:
             # a ready-drawn copy for apps that can't draw SVG (the iPhone app), 2x the size shown
@@ -478,6 +479,7 @@ class ImageLayer:
         o = cls(img, name, data, svg)
         o.w, o.x, o.y, o.opacity = d["w"], d["x"], d["y"], d.get("opacity", 1.0)
         o.attach_gap = d.get("attach_gap")
+        o.caption_gap = d.get("caption_gap")
         return o
 
     @property

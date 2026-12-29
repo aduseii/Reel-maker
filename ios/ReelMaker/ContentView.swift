@@ -397,12 +397,13 @@ struct CanvasView: View {
         let ny = pt.y - grab.y
         guideX = abs(nx - RW / 2) < 10
         if guideX { nx = RW / 2 }
-        let held = l.attachGap != nil || l.fitOneLine
+        let held = l.attachGap != nil || l.fitOneLine || l.captionGap != nil
         p.edit(id) { layer in
             layer.x = nx
             if held && abs(ny - layer.y) < 12 { return }      // small wobble keeps an attached layer in place
             if held {
                 layer.attachGap = nil
+                layer.captionGap = nil
                 layer.fitOneLine = false
                 p.unfit(&layer)
             }

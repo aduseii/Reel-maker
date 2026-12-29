@@ -262,6 +262,7 @@ def export(a):
         for o in rm.caption_boxes(w.layers):
             o.attach_gap = float(a.sit_gap)
             w.sit_on_video(o, o.attach_gap)
+    w.reapply_attachments()     # logos set to "Follow caption" move to the caption's new top
 
     if a.caption_align:
         for o in rm.caption_boxes(w.layers):

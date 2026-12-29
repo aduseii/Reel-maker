@@ -103,6 +103,15 @@ function fitOneLiner(l) {
   moveTo(l, l.x - l.w / 2, vr.y - Math.max(28, free * 0.38) - heightOf(l));
   return true;
 }
+/** "Follow caption": a logo's bottom edge a fixed gap above the top of the caption box, so it moves
+ *  down for a short caption and up for a long one. Runs after the caption has its place. */
+function sitAboveCaption(l, gap) {
+  const caps = captionBoxes(S.layers).filter((c) => c !== l);
+  if (!caps.length) return;
+  const top = Math.min(...caps.map((c) => rectOf(c).y));
+  const r = rectOf(l);
+  moveTo(l, r.x, top - gap - r.h);
+}
 function place(l) {
   if (l.kind === "text" && l.fit_one_line) { if (!fitOneLiner(l)) sitOnVideo(l, l.attach_gap ?? 24); return; }
   if (l.attach_gap != null) sitOnVideo(l, l.attach_gap);
@@ -198,6 +207,7 @@ function drawEmptyBoxes() {
 /** After any change: place attached layers, redraw, update the panel. */
 function refresh(syncUI = true) {
   S.layers.forEach(place);
+  S.layers.forEach((l) => { if (l.caption_gap != null) sitAboveCaption(l, l.caption_gap); });
   renderOverlay();
   draw();
   if (syncUI) syncPanel();
@@ -225,7 +235,7 @@ let tplSaved = null;            // the template as saved, to tell when it's been
 function templateCompare() {
   const d = templateFile("");
   delete d.saved_at; delete d.name;
-  for (const l of d.layers) if (l.attach_gap != null || l.fit_one_line) delete l.y;   // placed automatically
+  for (const l of d.layers) if (l.attach_gap != null || l.fit_one_line || l.caption_gap != null) delete l.y;   // placed automatically
   return JSON.stringify(d);
 }
 const markTemplateSaved = () => { tplSaved = S.name ? templateCompare() : null; updateTemplateUI(); };
@@ -487,9 +497,9 @@ function updateTransport() {
     let nx = p.x - drag.gx; const ny = p.y - drag.gy;
     R.guideX = Math.abs(nx - RW / 2) < 10; if (R.guideX) nx = RW / 2;
     l.x = nx;
-    const held = l.attach_gap != null || l.fit_one_line;
+    const held = l.attach_gap != null || l.fit_one_line || l.caption_gap != null;
     if (!(held && Math.abs(ny - l.y) < 12)) {        // small wobble keeps an attached layer in place
-      if (held) { l.attach_gap = null; l.fit_one_line = false; unfit(l); }
+      if (held) { l.attach_gap = null; l.fit_one_line = false; l.caption_gap = null; unfit(l); }
       l.y = ny;
       clampLayer(l);
     }
@@ -690,7 +700,11 @@ const checks = [
   bindCheck("#shadow", () => selected()?.shadow, (v) => (selected().shadow = v)),
   bindCheck("#italic", () => selected()?.italic, (v) => (selected().italic = v)),
   bindCheck("#tSit", () => selected()?.attach_gap != null, (v) => (selected().attach_gap = v ? 24 : null)),
-  bindCheck("#iSit", () => selected()?.attach_gap != null, (v) => (selected().attach_gap = v ? 24 : null)),
+  bindCheck("#iSit", () => selected()?.attach_gap != null, (v) => { const l = selected(); l.attach_gap = v ? 24 : null; if (v) l.caption_gap = null; }),
+  bindCheck("#iFollow", () => selected()?.caption_gap != null, (v) => {
+    const l = selected(); l.caption_gap = v ? 40 : null;
+    if (v) { l.attach_gap = null; status("The logo now sits just above the caption and moves with it. Drag it to detach."); }
+  }),
   bindCheck("#tFit", () => selected()?.fit_one_line, (v) => { const l = selected(); l.fit_one_line = v; if (!v) unfit(l); }),
   bindCheck("#tPost", () => selected()?.from_post, (v) => (selected().from_post = v)),
   bindCheck("#coverLayers", () => S.cover.include_layers, (v) => (S.cover.include_layers = v)),
@@ -766,6 +780,7 @@ function syncPanel() {
       : px && l.w > px * 1.1 ? `This picture is only ${px} px wide but is shown ${Math.round(l.w)} px wide, so it will look soft. Use a bigger file.`
       : px && Math.abs(l.w / px - 1) <= 0.02 ? `Pixel-perfect: shown at its own size (${px} px).` : "";
     $("#crispBtn").hidden = !!l.svg;
+    $("#followGap").hidden = l.caption_gap == null;
   }
   $$(".slider[data-k]").forEach((el) => el._sync && el._sync());
   [...segs, ...checks, ...colors].forEach((x) => x._sync());
@@ -804,7 +819,7 @@ $("#addImage").addEventListener("change", async (e) => {
   if (!f) return;
   const b64 = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.readAsDataURL(f); });
   const svg = f.type === "image/svg+xml" || /\.svg$/i.test(f.name);
-  const l = { kind: "image", name: f.name, png: b64, svg, w: 240, x: RW / 2, y: RH / 2, opacity: 1, attach_gap: null, _id: nextId++ };
+  const l = { kind: "image", name: f.name, png: b64, svg, w: 240, x: RW / 2, y: RH / 2, opacity: 1, attach_gap: null, caption_gap: null, _id: nextId++ };
   attachImage(l);
   await new Promise((res) => { if (l._img.complete && l._img.naturalWidth) res(); else { l._img.addEventListener("load", res, { once: true }); l._img.addEventListener("error", res, { once: true }); } });
   if (!l._img.naturalWidth) { status("Couldn't read that picture."); return; }
