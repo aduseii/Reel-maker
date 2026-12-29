@@ -341,6 +341,19 @@ def export(a):
         p.end()
         img.save(a.preview)
         say(f"Preview frame: {a.preview}")
+    # the Instagram caption and hashtags, made the same way as in the app's Export tab
+    if a.ig_source is not None:
+        w.igc.source = a.ig_source
+    if a.show is not None:
+        w.igc.show = a.show
+    ig_text = w.ig_final()
+    if ig_text:
+        ipath = os.path.splitext(out)[0] + "_instagram.txt"
+        with open(ipath, "w", encoding="utf-8") as f:
+            f.write(ig_text + "\n")
+        say(f"Instagram caption: {ipath}")
+        for line in ig_text.split("\n"):
+            say(f"  {line}")
     if a.save_cover:
         cpath = os.path.splitext(out)[0] + "_cover.png"
         w.render_cover().save(cpath, "PNG")
@@ -374,6 +387,10 @@ def main(argv=None):
     src.add_argument("--x-url", help="a link to an X post: downloads its video and uses its text as the caption")
     ap.add_argument("--template", help="template name (from ./templates or the app) or a template .json file")
     ap.add_argument("--caption", help="words for the caption box (overrides the X post's text)")
+    ap.add_argument("--ig-source", help="Instagram caption: the (via Source) credit (default: the post's own "
+                                        "credit, if it has one; an empty string leaves it out)")
+    ap.add_argument("--show", help="Instagram caption: the show's name, put in quotes and made the first hashtag "
+                                   "(default: the show named in quotes in the caption, if any)")
     ap.add_argument("--out", help="where to save the MP4 (default: next to the video, *_reel.mp4)")
     ap.add_argument("--start", type=float, help="trim: start, in seconds")
     ap.add_argument("--end", type=float, help="trim: end, in seconds")
