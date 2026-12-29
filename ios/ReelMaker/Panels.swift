@@ -362,6 +362,7 @@ struct ExportPanel: View {
                 }
                 .buttonStyle(.bordered).padding(.top, 6)
             }
+            IGCaptionSection().padding(.top, 22)
         }
         .sheet(isPresented: $watch) { if let r = result { VideoPlayer(player: AVPlayer(url: r)).ignoresSafeArea() } }
     }
@@ -383,11 +384,131 @@ struct ExportPanel: View {
     }
 
     func openInstagram() {
+        let caption = p.igView.final
+        if !caption.isEmpty {
+            UIPasteboard.general.string = caption     // paste it into Instagram's caption box
+            p.status = "Caption copied. Paste it into Instagram's caption box."
+        }
         let id = assetID.flatMap { $0.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) } ?? ""
         if let u = URL(string: "instagram://library?LocalIdentifier=\(id)"), UIApplication.shared.canOpenURL(u) {
             UIApplication.shared.open(u)
         } else if let u = URL(string: "https://www.instagram.com/") {
             UIApplication.shared.open(u)
+        }
+    }
+}
+
+// MARK: - Instagram caption (the same system as Instagram Studio)
+struct IGCaptionSection: View {
+    @EnvironmentObject var p: Project
+    @State private var newTag = ""
+    @State private var copied = false
+
+    var body: some View {
+        let v = p.igView
+        Section_(title: "Instagram caption") {
+            Text("Follows the words in your caption box, in house style, with hashtags picked from the show titles, names, networks and kind of story.")
+                .font(.footnote).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Caption").font(.subheadline).foregroundStyle(.secondary)
+                TextEditor(text: Binding(get: { p.igView.caption },
+                                         set: { p.igCaption.edited = true; p.igCaption.caption = $0 }))
+                    .frame(minHeight: 80)
+                    .padding(4)
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.35)))
+                if p.igCaption.edited {
+                    Button("Match the caption box again") { p.igCaption.edited = false; p.igCaption.caption = "" }
+                        .font(.footnote)
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Show").font(.subheadline).foregroundStyle(.secondary)
+                TextField("The show, e.g. The Steve Harvey Show", text: Binding(get: { p.igView.show }, set: { p.igCaption.show = $0 }))
+                    .textFieldStyle(.roundedBorder).textInputAutocapitalization(.words)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Source").font(.subheadline).foregroundStyle(.secondary)
+                TextField("Variety", text: Binding(get: { p.igView.source }, set: { p.igCaption.source = $0 }))
+                    .textFieldStyle(.roundedBorder).textInputAutocapitalization(.words)
+            }
+            Text("Hashtags · \(v.active.count)\(v.active.count > 10 ? " (Instagram works best with 10 or fewer)" : "")")
+                .font(.subheadline).foregroundStyle(.secondary)
+            FlowLayout(spacing: 6) {
+                ForEach(v.all, id: \.self) { tag in
+                    let on = v.active.contains(tag)
+                    Button { p.igCaption.toggle(tag) } label: {
+                        Text(tag).font(.footnote.weight(.semibold)).strikethrough(!on)
+                            .padding(.horizontal, 11).padding(.vertical, 7)
+                            .foregroundStyle(on ? Color.accentColor : Color.secondary)
+                            .background(Capsule().fill(on ? Color.accentColor.opacity(0.14) : Color.clear))
+                            .overlay(Capsule().strokeBorder(on ? Color.accentColor.opacity(0.45) : Color.secondary.opacity(0.4),
+                                                            style: StrokeStyle(lineWidth: 1, dash: on ? [] : [3, 3])))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(on ? "\(tag), included. Tap to leave out" : "\(tag), left out. Tap to include")
+                }
+            }
+            HStack {
+                TextField("Add a hashtag", text: $newTag)
+                    .textFieldStyle(.roundedBorder).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .onSubmit(addTag)
+                Button("Add", action: addTag).buttonStyle(.bordered)
+                    .disabled(newTag.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            Text(v.final.isEmpty ? "Your caption appears here." : v.final)
+                .font(.footnote).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.35)))
+            Button {
+                UIPasteboard.general.string = v.final
+                copied = true
+                p.status = "Instagram caption copied."
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
+            } label: {
+                Label(copied ? "Copied ✓" : "Copy caption", systemImage: "doc.on.doc")
+                    .frame(maxWidth: .infinity).padding(.vertical, 6)
+            }
+            .buttonStyle(.borderedProminent).foregroundStyle(.black)
+            .disabled(v.final.isEmpty)
+        }
+    }
+
+    func addTag() {
+        let typed = newTag
+        newTag = ""
+        if !typed.trimmingCharacters(in: .whitespaces).isEmpty &&
+            p.igCaption.add(typed, headline: p.igHeadline, remembering: p.igRemembering).isEmpty {
+            p.status = "That hashtag can't be used."
+        }
+    }
+}
+
+/// Lays chips out left to right and wraps them onto new lines.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
+        for s in subviews {
+            let size = s.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > width { x = 0; y += line + spacing; line = 0 }
+            x += size.width + spacing
+            widest = max(widest, x - spacing)
+            line = max(line, size.height)
+        }
+        return CGSize(width: proposal.width ?? widest, height: y + line)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, line: CGFloat = 0
+        for s in subviews {
+            let size = s.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + size.width > bounds.maxX { x = bounds.minX; y += line + spacing; line = 0 }
+            s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            line = max(line, size.height)
         }
     }
 }

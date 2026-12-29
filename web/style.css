@@ -192,3 +192,16 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
   dialog[open] { animation: up .22s ease; }
   @keyframes up { from { transform: translateY(40px); opacity: .4; } }
 }
+
+/* Instagram caption (Export tab), the same layout as Instagram Studio */
+.field { display: grid; gap: 5px; margin: 8px 0; font-size: 13px; color: var(--muted); }
+.field textarea, .field input { color: var(--text); }
+textarea { resize: vertical; }
+.igTags { display: grid; gap: 7px; margin: 10px 0; }
+#igChips { display: flex; flex-wrap: wrap; gap: 6px; }
+#igChips button { border-radius: 999px; padding: 5px 11px; min-height: 34px; font-size: 13px; font-weight: 600; cursor: pointer;
+  background: rgba(255,165,58,.13); border: 1px solid rgba(255,165,58,.4); color: var(--accent); }
+#igChips button[aria-pressed=false] { background: none; border-style: dashed; border-color: var(--line2); color: var(--faint); text-decoration: line-through; }
+#igAdd input { flex: 1; min-width: 0; }
+.igPreview { margin: 10px 0 0; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 9px; background: var(--bg);
+  white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 13px; line-height: 1.45; }

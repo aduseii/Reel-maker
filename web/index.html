@@ -153,6 +153,20 @@
       <label class="check"><input type="checkbox" id="coverFirst"> Start the reel with the cover</label>
       <p class="muted small">Exporting plays the clip once at normal speed, so a 30-second reel takes about 30 seconds. Keep this tab open and in front until it finishes.</p>
       <button class="btn primary wide" id="exportBtn2">Export reel</button>
+      <h3>Instagram caption</h3>
+      <p class="muted small">Follows the words in your caption box, in house style, with hashtags picked from the show titles, names, networks and kind of story.</p>
+      <label class="field">Caption<textarea id="igText" rows="3" placeholder="Type in the caption box and the Instagram caption fills in."></textarea></label>
+      <button class="link" id="igMatch" type="button" hidden>Match the caption box again</button>
+      <label class="field">Show<input type="text" id="igShow" placeholder="The show, e.g. The Steve Harvey Show" autocapitalize="words" title="Puts the show in quotes in the caption and makes it the first hashtag. Filled in when the caption box names a show in quotes."></label>
+      <label class="field">Source<input type="text" id="igSource" placeholder="Variety" autocapitalize="words"></label>
+      <div class="igTags" role="group" aria-labelledby="igTagsLabel">
+        <span id="igTagsLabel" class="small">Hashtags</span>
+        <div id="igChips"></div>
+        <form class="toolbar" id="igAdd"><input type="text" id="igNewTag" placeholder="Add a hashtag" aria-label="Add a hashtag" autocapitalize="off" spellcheck="false">
+          <button class="btn" type="submit" id="igAddBtn" disabled>Add</button></form>
+      </div>
+      <pre class="igPreview" id="igPreview" aria-label="Finished caption"></pre>
+      <button class="btn primary wide" id="igCopy" type="button">Copy caption</button>
     </div>
   </aside>
 </main>
@@ -204,6 +218,7 @@
       <video id="exVideo" controls playsinline></video>
       <div class="toolbar wrap">
         <button class="btn primary" id="exShare">Save or share…</button>
+        <button class="btn" id="exCopyCaption">Copy caption</button>
         <a class="btn" id="exDownload" download="reel.mp4">Download</a>
         <button class="btn" id="exClose">Close</button>
       </div>

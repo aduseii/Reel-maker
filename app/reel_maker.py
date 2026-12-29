@@ -21,10 +21,11 @@ from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QSpinBox, QDoubleSpinBox, QSlider, QCheckBox, QLabel, QListWidget,
     QListWidgetItem, QFileDialog, QColorDialog, QLineEdit, QProgressBar, QScrollArea, QMessageBox,
     QSizePolicy, QFrame, QToolButton, QPlainTextEdit, QFontComboBox, QStackedWidget, QTabWidget,
-    QMenu, QInputDialog, QProgressDialog, QDialog, QAbstractSpinBox, QAbstractSlider, QAbstractScrollArea)
+    QMenu, QInputDialog, QProgressDialog, QDialog, QAbstractSpinBox, QAbstractSlider, QAbstractScrollArea, QLayout)
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QVideoSink
 
 import x_import  # noqa: E402  (X/Twitter link import)
+import ig_caption  # noqa: E402  (Instagram caption and hashtags, as in Instagram Studio)
 from core import (__version__, check_for_update, download_update, W, H, ACCENT, DEFAULT_FONT, PRESETS, VIDEO_EXT, IMAGE_EXT, WEIGHTS, APPDATA,
                   TEMPLATE_DIR, EMOJI, ImageLayer, TextLayer, color_hex, res_path, fmt_time,
                   find_ffmpeg, download_ffmpeg, load_image_data, crisp_widths, caption_boxes,
@@ -93,6 +94,11 @@ QLabel[faint="true"] {{ color: {C['faint']}; font-size: 12px; }}
 #chip {{ background: rgba(242,179,27,0.13); color: {C['accent']}; border-radius: 11px; padding: 3px 10px; font-weight: 600; }}
 #banner {{ background: rgba(242,179,27,0.09); border: 1px solid rgba(242,179,27,0.28); border-radius: 10px; padding: 10px 12px; color: {C['text']}; }}
 #divider {{ background: {C['line']}; max-height: 1px; min-height: 1px; }}
+QPushButton#tag {{ border-radius: 14px; padding: 4px 11px; min-height: 18px; font-size: 12px; font-weight: 600;
+    background: rgba(242,179,27,0.13); border-color: rgba(242,179,27,0.35); color: {C['accent']}; text-decoration: none; }}
+QPushButton#tag:!checked {{ background: transparent; border-style: dashed; border-color: {C['line2']};
+    color: {C['faint']}; text-decoration: line-through; }}
+#igPreview {{ background: {C['field']}; border: 1px solid {C['line']}; border-radius: 9px; padding: 9px 11px; }}
 
 QPushButton, QToolButton {{ background: {C['raised']}; border: 1px solid {C['line']}; border-radius: 9px; padding: 7px 12px; }}
 QPushButton:hover, QToolButton:hover {{ background: {C['raised2']}; border-color: {C['line2']}; }}
@@ -513,6 +519,62 @@ def field(name, widget):
     lay.addWidget(lb)
     lay.addWidget(widget, 1)
     return w
+
+
+class FlowLayout(QLayout):
+    """Lays widgets out left to right and wraps them onto new lines (hashtag chips)."""
+
+    def __init__(self, parent=None, spacing=6):
+        super().__init__(parent)
+        self.items = []
+        self.gap = spacing
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item):
+        self.items.append(item)
+
+    def count(self):
+        return len(self.items)
+
+    def itemAt(self, i):
+        return self.items[i] if 0 <= i < len(self.items) else None
+
+    def takeAt(self, i):
+        return self.items.pop(i) if 0 <= i < len(self.items) else None
+
+    def expandingDirections(self):
+        return Qt.Orientations(0)
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, w):
+        return self._place(QRectF(0, 0, w, 0), False)
+
+    def setGeometry(self, rect):
+        super().setGeometry(rect)
+        self._place(QRectF(rect), True)
+
+    def sizeHint(self):
+        return self.minimumSize()
+
+    def minimumSize(self):
+        s = QSize()
+        for it in self.items:
+            s = s.expandedTo(it.minimumSize())
+        return s
+
+    def _place(self, rect, apply):
+        x, y, line = rect.x(), rect.y(), 0
+        for it in self.items:
+            hint = it.sizeHint().expandedTo(it.minimumSize())
+            if x + hint.width() > rect.right() and line > 0:
+                x, y, line = rect.x(), y + line + self.gap, 0
+            if apply:
+                it.setGeometry(QRectF(x, y, hint.width(), hint.height()).toRect())
+            x += hint.width() + self.gap
+            line = max(line, hint.height())
+        return int(y + line - rect.y())
 
 
 class SidePage(QScrollArea):
@@ -1472,6 +1534,9 @@ class ReelMaker(QMainWindow):
         self.cover_timer = QTimer(self, singleShot=True, interval=150)
         self.cover_timer.timeout.connect(self.render_cover_preview)
 
+        self.igc = ig_caption.CaptionState()   # this reel's Instagram caption (Export tab)
+        self.ig_timer = QTimer(self, singleShot=True, interval=200)
+        self.ig_timer.timeout.connect(self.refresh_ig_caption)
         self.build_ui()
         self.apply_preset()
         self.restore_user_assets()
@@ -2241,8 +2306,155 @@ class ReelMaker(QMainWindow):
         dv.addWidget(row(self.ig_btn, None))
         self.done_row.hide()
         pg.add(self.done_row)
+        self.build_ig_caption(pg)
         pg.finish()
         return pg
+
+    # ============================================================ Instagram caption (as in Instagram Studio)
+    def build_ig_caption(self, pg):
+        pg.section("Instagram caption")
+        pg.add(label("Follows the words in your caption box, in house style, with hashtags picked from the "
+                     "show titles, names, networks and kind of story.", "faint")).setWordWrap(True)
+        self.ig_text = QPlainTextEdit()
+        self.ig_text.setPlaceholderText("Type in the caption box and the Instagram caption fills in.")
+        self.ig_text.setFixedHeight(84)
+        self.ig_text.textChanged.connect(self.on_ig_text)
+        pg.add(field("Caption", self.ig_text))
+        self.ig_match = QPushButton("Match the caption box again")
+        self.ig_match.setObjectName("ghost")
+        self.ig_match.setCursor(Qt.PointingHandCursor)
+        self.ig_match.clicked.connect(self.ig_match_again)
+        pg.add(row(self.ig_match, None))
+        self.ig_show = QLineEdit()
+        self.ig_show.setPlaceholderText("The show, e.g. The Steve Harvey Show")
+        self.ig_show.setToolTip("Puts the show in quotes in the caption and makes it the first hashtag. Filled in "
+                                "when the caption box names a show in quotes; type it when it doesn't, or to fix it.")
+        self.ig_show.textEdited.connect(self.on_ig_show)
+        pg.add(field("Show", self.ig_show))
+        self.ig_source = QLineEdit()
+        self.ig_source.setPlaceholderText("Variety")
+        self.ig_source.setToolTip("Shown as (via Source) under the caption. Filled from the post's own credit, "
+                                  "such as (via Deadline), when it has one.")
+        self.ig_source.textEdited.connect(self.on_ig_source)
+        pg.add(field("Source", self.ig_source))
+        self.ig_tags_label = label("Hashtags", "muted")
+        pg.add(self.ig_tags_label)
+        self.ig_chips = QWidget()
+        self.ig_flow = FlowLayout(self.ig_chips)
+        pg.add(self.ig_chips)
+        self.ig_new_tag = QLineEdit()
+        self.ig_new_tag.setPlaceholderText("Add a hashtag")
+        self.ig_new_tag.returnPressed.connect(self.ig_add_tag)
+        add = QPushButton("Add")
+        add.setCursor(Qt.PointingHandCursor)
+        add.clicked.connect(self.ig_add_tag)
+        self.ig_new_tag.textChanged.connect(lambda t: add.setEnabled(bool(t.strip())))
+        add.setEnabled(False)
+        pg.add(row(self.ig_new_tag, add, stretch_index=0))
+        self.ig_preview = QLabel()
+        self.ig_preview.setObjectName("igPreview")
+        self.ig_preview.setWordWrap(True)
+        self.ig_preview.setTextFormat(Qt.PlainText)
+        self.ig_preview.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        pg.add(self.ig_preview)
+        self.ig_copy = QPushButton("Copy caption")
+        self.ig_copy.setObjectName("primary")
+        self.ig_copy.setCursor(Qt.PointingHandCursor)
+        self.ig_copy.clicked.connect(self.copy_ig_caption)
+        pg.add(row(self.ig_copy, None))
+        self._ig_tags_shown = None
+        self.refresh_ig_caption()
+
+    def ig_headline(self):
+        """The reel's own words: the caption box (the Studio's headline)."""
+        return next((o.text for o in caption_boxes(self.layers) if o.text.strip()), "")
+
+    def ig_remembering(self):
+        return "remember" in (self.template_name or "").lower()
+
+    def ig_final(self):
+        return self.igc.final(self.ig_headline(), self.ig_remembering())
+
+    def refresh_ig_caption(self):
+        if not hasattr(self, "ig_text"):
+            return
+        head, rem = self.ig_headline(), self.ig_remembering()
+        text = self.igc.caption_text(head, rem)
+        if self.ig_text.toPlainText() != text and not self.ig_text.hasFocus():
+            self.ig_text.blockSignals(True)
+            self.ig_text.setPlainText(text)
+            self.ig_text.blockSignals(False)
+        self.ig_match.setVisible(self.igc.edited)
+        show = self.igc.show_for(head)
+        if self.ig_show.text() != show and not self.ig_show.hasFocus():
+            self.ig_show.setText(show)
+        src = self.igc.source_for(head)
+        if self.ig_source.text() != src and not self.ig_source.hasFocus():
+            self.ig_source.setText(src)
+        tags = self.igc.all_tags(head, rem)
+        active = [t for t in tags if t.lower() not in self.igc.removed]
+        shown = (tuple(tags), tuple(active))
+        if shown != self._ig_tags_shown:
+            self._ig_tags_shown = shown
+            while self.ig_flow.count():
+                w = self.ig_flow.takeAt(0).widget()
+                if w:
+                    w.hide()
+                    w.deleteLater()
+            for t in tags:
+                b = QPushButton(t)
+                b.setObjectName("tag")
+                b.setCheckable(True)
+                b.setChecked(t in active)
+                b.setCursor(Qt.PointingHandCursor)
+                b.setToolTip("Click to leave out" if t in active else "Click to include")
+                b.clicked.connect(lambda _=False, tag=t: self.ig_toggle(tag))
+                self.ig_flow.addWidget(b)
+            self.ig_chips.updateGeometry()
+        n = len(active)
+        self.ig_tags_label.setText(f"Hashtags · {n}" + (" (Instagram works best with 10 or fewer)" if n > 10 else ""))
+        final = self.igc.final(head, rem)
+        self.ig_preview.setText(final or "Your caption appears here.")
+        self.ig_copy.setEnabled(bool(final))
+
+    def on_ig_text(self):
+        self.igc.edited = True
+        self.igc.caption = self.ig_text.toPlainText()
+        self.ig_timer.start()
+
+    def ig_match_again(self):
+        self.igc.edited = False
+        self.igc.caption = ""
+        self.ig_text.clearFocus()
+        self.refresh_ig_caption()
+
+    def on_ig_show(self, text):
+        self.igc.show = text
+        self.ig_timer.start()
+
+    def on_ig_source(self, text):
+        self.igc.source = text
+        self.ig_timer.start()
+
+    def ig_toggle(self, tag):
+        self.igc.toggle(tag)
+        self.refresh_ig_caption()
+
+    def ig_add_tag(self):
+        typed = self.ig_new_tag.text()
+        self.ig_new_tag.clear()
+        if typed.strip() and not self.igc.add(typed, self.ig_headline(), self.ig_remembering()):
+            self.status("That hashtag can't be used.")
+        self.refresh_ig_caption()
+
+    def copy_ig_caption(self):
+        final = self.ig_final()
+        if not final:
+            return
+        QApplication.clipboard().setText(final)
+        self.ig_copy.setText("Copied ✓")
+        QTimer.singleShot(2000, lambda: self.ig_copy.setText("Copy caption"))
+        self.status("Instagram caption copied.")
 
     # ============================================================ helpers
     def status(self, msg):
@@ -2250,6 +2462,7 @@ class ReelMaker(QMainWindow):
 
     def changed(self):
         self.reapply_attachments()
+        self.ig_timer.start()
         ed = self.canvas.editor
         if ed and not ed.hasFocus():
             if ed.toPlainText() != ed.layer.text:
@@ -2454,6 +2667,8 @@ class ReelMaker(QMainWindow):
 
     def load_video(self, path):
         self.src_path = path
+        self.igc.reset()                 # a new reel starts a new Instagram caption
+        self.ig_timer.start()
         QTimer.singleShot(0, self.reset_history)
         self._pending_x = None
         self._clip_src = None          # the timeline/trim must be reset for this video
@@ -4095,12 +4310,19 @@ class ReelMaker(QMainWindow):
         QDesktopServices.openUrl(QUrl("https://www.instagram.com/"))
         self.show_export_in_folder()
         cover = os.path.splitext(path)[0] + "_cover.png"
+        caption = self.ig_final()
+        if caption:
+            QApplication.clipboard().setText(caption)
         tip = (f"Instagram is opening in your browser and your reel is selected in File Explorer.\n\n"
                f"1. In Instagram, click Create (+), then Post.\n"
                f"2. Drag {os.path.basename(path)} into the window.\n"
                f"3. Choose the 9:16 crop (original), then Next.")
+        step = 4
         if os.path.exists(cover):
-            tip += f"\n4. Under Cover photo, choose Select from computer and pick {os.path.basename(cover)}."
+            tip += f"\n{step}. Under Cover photo, choose Select from computer and pick {os.path.basename(cover)}."
+            step += 1
+        if caption:
+            tip += f"\n{step}. Click in the caption box and press Ctrl+V: your caption and hashtags are on the clipboard."
         QMessageBox.information(self, "Post to Instagram", tip)
 
     def start_export(self, out, ff):
